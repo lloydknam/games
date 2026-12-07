@@ -3,8 +3,8 @@ main = "worker.js"
 compatibility_date = "2026-10-01"
 
 [vars]
-REPO = "lloydknam/bukang-escape"
-FILE = "scores.json"
+REPO = "lloydknam/games"
+FILE = "bukang-escape/scores.json"
 ALLOWED_ORIGINS = "https://lloydknam.github.io"
 
 # GH_TOKEN은 파일에 적지 말고 아래 명령으로 비밀 변수로 등록하세요.

@@ -4,8 +4,8 @@
 
 const KEEP = 100;
 // 별도 설정 없이 동작하도록 기본값을 넣어 두었어요. 필요하면 Cloudflare 변수로 덮어쓸 수 있어요.
-const DEFAULT_REPO = 'lloydknam/bukang-escape';
-const DEFAULT_FILE = 'scores.json';
+const DEFAULT_REPO = 'lloydknam/games';
+const DEFAULT_FILE = 'bukang-escape/scores.json';
 
 export default {
   async fetch(req, env0) {
