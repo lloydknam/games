@@ -1,0 +1,92 @@
+[
+ {
+  "id": "1be40e66-afa8-400d-9215-a94af000f8cb",
+  "name": "태영킴",
+  "score": 10375,
+  "time": 60,
+  "hearts": 75,
+  "won": true,
+  "at": 1793238295818
+ },
+ {
+  "id": "bacc2666-7835-4f1c-9fb4-680f383427cd",
+  "name": "최바들",
+  "score": 5175,
+  "time": 44,
+  "hearts": 31,
+  "won": false,
+  "at": 1793372608063
+ },
+ {
+  "id": "92122276-2439-4380-bfa8-5d0b37bdd56d",
+  "name": "부캉스3",
+  "score": 5040,
+  "time": 39.9,
+  "hearts": 42,
+  "won": false,
+  "at": 1793191285843
+ },
+ {
+  "id": "0faa1535-eef1-440e-83bf-2f0c26b10718",
+  "name": "박문수",
+  "score": 3390,
+  "time": 26.9,
+  "hearts": 28,
+  "won": false,
+  "at": 1793177401217
+ },
+ {
+  "id": "7e3e4d29-c153-4b62-9de8-f94489cddeef",
+  "name": "서초동",
+  "score": 3190,
+  "time": 25.4,
+  "hearts": 26,
+  "won": false,
+  "at": 1794484183713
+ },
+ {
+  "id": "2b2f3d29-065f-4d74-802e-6d26a738aa07",
+  "name": "로이드",
+  "score": 2985,
+  "time": 26.6,
+  "hearts": 13,
+  "won": false,
+  "at": 1793175787614
+ },
+ {
+  "id": "fa1552e8-d0ae-4c99-9489-f3dd62f04987",
+  "name": "부캉스",
+  "score": 2865,
+  "time": 24.9,
+  "hearts": 15,
+  "won": false,
+  "at": 1793191209010
+ },
+ {
+  "id": "8829b494-468f-460b-9ad0-363596ce7f67",
+  "name": "서초동",
+  "score": 2795,
+  "time": 22.2,
+  "hearts": 23,
+  "won": false,
+  "at": 1793436382957
+ },
+ {
+  "id": "ed1c43ed-e6fc-474e-a86e-799b42b134a0",
+  "name": "김여사",
+  "score": 1135,
+  "time": 10.6,
+  "hearts": 3,
+  "won": false,
+  "at": 1793175820930
+ },
+ {
+  "id": "883bedc3-9282-427a-95f2-c1a6a30575e5",
+  "name": "부캉스2",
+  "score": 870,
+  "time": 7.2,
+  "hearts": 6,
+  "won": false,
+  "at": 1793191231575
+ }
+]
