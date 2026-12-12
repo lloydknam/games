@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10141c">
+  <title>Pong — First to Seven</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #10141c;
+      color: #f4f6fb;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background:
+        radial-gradient(ellipse at 50% 0%, #202a3a 0%, transparent 55%),
+        #10141c;
+    }
+
+    main { width: min(100%, 900px); }
+
+    header {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 20px;
+      margin: 0 0 18px;
+    }
+
+    .eyebrow {
+      margin: 0 0 5px;
+      color: #91a0b7;
+      font-size: .75rem;
+      font-weight: 700;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(1.7rem, 5vw, 2.4rem);
+      letter-spacing: -.05em;
+    }
+
+    .scoreboard {
+      display: flex;
+      align-items: center;
+      gap: clamp(14px, 5vw, 38px);
+      padding: 10px 18px;
+      border: 1px solid #293445;
+      border-radius: 14px;
+      background: #171e29;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .score {
+      min-width: 24px;
+      font-size: 2rem;
+      font-weight: 750;
+      text-align: center;
+    }
+
+    .score-label {
+      display: block;
+      color: #91a0b7;
+      font-size: .65rem;
+      font-weight: 700;
+      letter-spacing: .1em;
+      text-align: center;
+      text-transform: uppercase;
+    }
+
+    .court {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid #344155;
+      border-radius: 18px;
+      background: #111923;
+      box-shadow: 0 24px 70px #0006;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      touch-action: none;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      gap: 14px;
+      padding: 20px;
+      background: #0b1119b8;
+      text-align: center;
+    }
+
+    .overlay[hidden] { display: none; }
+
+    .overlay h2 {
+      margin: 0;
+      font-size: clamp(1.5rem, 5vw, 2.2rem);
+      letter-spacing: -.04em;
+    }
+
+    .overlay p { margin: 0; color: #aeb9ca; }
+
+    button {
+      justify-self: center;
+      padding: 11px 22px;
+      border: 0;
+      border-radius: 10px;
+      background: #b7f36b;
+      color: #17200f;
+      font: inherit;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    button:hover { background: #c9ff80; }
+    button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+
+    footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      margin-top: 16px;
+      color: #91a0b7;
+      font-size: .85rem;
+    }
+
+    kbd {
+      padding: 3px 6px;
+      border: 1px solid #354154;
+      border-radius: 5px;
+      background: #1b2431;
+      color: #e8edf5;
+      font: inherit;
+      font-size: .78rem;
+    }
+
+    @media (max-width: 560px) {
+      body { padding: 16px; }
+      header { align-items: start; flex-direction: column; }
+      footer { flex-direction: column; }
+      .scoreboard { align-self: stretch; justify-content: center; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="eyebrow">Classic arcade · first to 7</p>
+        <h1>Pong</h1>
+      </div>
+      <div class="scoreboard" aria-label="Score">
+        <div><span class="score-label">Player 1</span><span class="score" id="score-left">0</span></div>
+        <span aria-hidden="true" style="color:#66758a">:</span>
+        <div><span class="score-label">Player 2</span><span class="score" id="score-right">0</span></div>
+      </div>
+    </header>
+
+    <section class="court" aria-label="Pong game">
+      <canvas id="game" aria-label="Pong court"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 id="message">Ready to play?</h2>
+        <p id="instructions">Player 1: W / S &nbsp;·&nbsp; Player 2: ↑ / ↓</p>
+        <button id="start" type="button">Start game</button>
+      </div>
+    </section>
+
+    <footer>
+      <span>Player 1 <kbd>W</kbd> <kbd>S</kbd> &nbsp;·&nbsp; Player 2 <kbd>↑</kbd> <kbd>↓</kbd></span>
+      <span><kbd>Space</kbd> pause &nbsp;·&nbsp; First to 7 wins</span>
+    </footer>
+  </main>
+
+  <script>
+    (() => {
+      const canvas = document.querySelector("#game");
+      const context = canvas.getContext("2d");
+      const overlay = document.querySelector("#overlay");
+      const message = document.querySelector("#message");
+      const instructions = document.querySelector("#instructions");
+      const startButton = document.querySelector("#start");
+      const leftScoreLabel = document.querySelector("#score-left");
+      const rightScoreLabel = document.querySelector("#score-right");
+
+      const field = { width: 900, height: 506 };
+      const paddle = { width: 12, height: 94, speed: 420 };
+      const ball = { size: 12, x: 0, y: 0, vx: 0, vy: 0 };
+      const players = [
+        { x: 28, y: 0, score: 0, direction: 0 },
+        { x: field.width - 40, y: 0, score: 0, direction: 0 }
+      ];
+      const keys = new Set();
+      const winningScore = 7;
+      let running = false;
+      let previousTime = 0;
+      let animationFrame = 0;
+
+      function resizeCanvas() {
+        const ratio = window.devicePixelRatio || 1;
+        const bounds = canvas.getBoundingClientRect();
+        canvas.width = Math.round(bounds.width * ratio);
+        canvas.height = Math.round(bounds.height * ratio);
+        context.setTransform(canvas.width / field.width, 0, 0, canvas.height / field.height, 0, 0);
+        draw();
+      }
+
+      function resetBall(direction = Math.random() < 0.5 ? -1 : 1) {
+        ball.x = field.width / 2 - ball.size / 2;
+        ball.y = field.height / 2 - ball.size / 2;
+        ball.vx = direction * 360;
+        ball.vy = (Math.random() * 2 - 1) * 210;
+      }
+
+      function draw() {
+        context.clearRect(0, 0, field.width, field.height);
+        context.fillStyle = "#111923";
+        context.fillRect(0, 0, field.width, field.height);
+
+        context.setLineDash([12, 14]);
+        context.strokeStyle = "#39485d";
+        context.lineWidth = 3;
+        context.beginPath();
+        context.moveTo(field.width / 2, 0);
+        context.lineTo(field.width / 2, field.height);
+        context.stroke();
+        context.setLineDash([]);
+
+        context.fillStyle = "#b7f36b";
+        for (const player of players) {
+          context.beginPath();
+          context.roundRect(player.x, player.y, paddle.width, paddle.height, 6);
+          context.fill();
+        }
+        context.beginPath();
+        context.arc(ball.x + ball.size / 2, ball.y + ball.size / 2, ball.size / 2, 0, Math.PI * 2);
+        context.fill();
+      }
+
+      function update(delta) {
+        for (const player of players) {
+          player.y = Math.max(0, Math.min(field.height - paddle.height, player.y + player.direction * paddle.speed * delta));
+        }
+
+        ball.x += ball.vx * delta;
+        ball.y += ball.vy * delta;
+
+        if (ball.y <= 0 || ball.y + ball.size >= field.height) {
+          ball.y = Math.max(0, Math.min(field.height - ball.size, ball.y));
+          ball.vy *= -1;
+        }
+
+        for (const [index, player] of players.entries()) {
+          const overlapsPaddle = ball.x < player.x + paddle.width &&
+            ball.x + ball.size > player.x &&
+            ball.y < player.y + paddle.height &&
+            ball.y + ball.size > player.y;
+          if (overlapsPaddle && ((index === 0 && ball.vx < 0) || (index === 1 && ball.vx > 0))) {
+            const hitPosition = (ball.y + ball.size / 2 - (player.y + paddle.height / 2)) / (paddle.height / 2);
+            ball.vx *= -1.06;
+            ball.vy = hitPosition * 340;
+            ball.x = index === 0 ? player.x + paddle.width : player.x - ball.size;
+          }
+        }
+
+        if (ball.x + ball.size < 0) awardPoint(1);
+        if (ball.x > field.width) awardPoint(0);
+      }
+
+      function awardPoint(winner) {
+        players[winner].score += 1;
+        leftScoreLabel.textContent = players[0].score;
+        rightScoreLabel.textContent = players[1].score;
+
+        if (players[winner].score >= winningScore) {
+          finishGame(winner);
+        } else {
+          resetBall(winner === 0 ? 1 : -1);
+        }
+      }
+
+      function frame(time) {
+        if (!running) return;
+        const delta = Math.min((time - previousTime) / 1000, 0.03);
+        previousTime = time;
+        update(delta);
+        draw();
+        if (running) animationFrame = requestAnimationFrame(frame);
+      }
+
+      function startGame() {
+        if (players[0].score >= winningScore || players[1].score >= winningScore) {
+          players[0].score = 0;
+          players[1].score = 0;
+          leftScoreLabel.textContent = "0";
+          rightScoreLabel.textContent = "0";
+        }
+        players[0].y = players[1].y = (field.height - paddle.height) / 2;
+        resetBall();
+        running = true;
+        overlay.hidden = true;
+        previousTime = performance.now();
+        cancelAnimationFrame(animationFrame);
+        animationFrame = requestAnimationFrame(frame);
+      }
+
+      function pauseGame() {
+        running = false;
+        cancelAnimationFrame(animationFrame);
+        message.textContent = "Game paused";
+        instructions.textContent = "Take a breather, then jump back in.";
+        startButton.textContent = "Resume game";
+        overlay.hidden = false;
+      }
+
+      function finishGame(winner) {
+        running = false;
+        message.textContent = `Player ${winner + 1} wins!`;
+        instructions.textContent = "Great match. Ready for another?";
+        startButton.textContent = "Play again";
+        overlay.hidden = false;
+      }
+
+      function setDirection(event, pressed) {
+        const key = event.key.toLowerCase();
+        const controls = {
+          w: [0, -1], s: [0, 1],
+          arrowup: [1, -1], arrowdown: [1, 1]
+        };
+        const control = controls[key];
+        if (!control) return;
+        event.preventDefault();
+        const [playerIndex, direction] = control;
+        if (pressed) keys.add(key);
+        else keys.delete(key);
+        players[playerIndex].direction = (keys.has(playerIndex === 0 ? "w" : "arrowup") ? -1 : 0) +
+          (keys.has(playerIndex === 0 ? "s" : "arrowdown") ? 1 : 0);
+        if (!pressed && direction === players[playerIndex].direction) {
+          players[playerIndex].direction = 0;
+        }
+      }
+
+      window.addEventListener("keydown", event => {
+        if (event.code === "Space") {
+          event.preventDefault();
+          if (running) pauseGame();
+          else startGame();
+          return;
+        }
+        setDirection(event, true);
+      });
+      window.addEventListener("keyup", event => setDirection(event, false));
+      window.addEventListener("blur", () => {
+        keys.clear();
+        players.forEach(player => { player.direction = 0; });
+        if (running) pauseGame();
+      });
+      window.addEventListener("resize", resizeCanvas);
+      startButton.addEventListener("click", startGame);
+
+      players.forEach(player => { player.y = (field.height - paddle.height) / 2; });
+      resetBall();
+      resizeCanvas();
+    })();
+  </script>
+</body>
+</html>
