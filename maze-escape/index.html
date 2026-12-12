@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>미로 탈출 — 1인칭 미로 게임</title>
+<style>
+  :root{--ink:#cfd8dc;--accent:#9be7b0}
+  html,body{margin:0;height:100%;background:#050608;color:var(--ink);
+    font-family:system-ui,-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+    overflow:hidden;user-select:none;-webkit-user-select:none}
+  #wrap{position:fixed;inset:0}
+  canvas#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  #hud{position:absolute;top:12px;left:14px;right:14px;display:flex;justify-content:space-between;
+    font-size:15px;pointer-events:none;text-shadow:0 1px 3px #000;font-variant-numeric:tabular-nums}
+  #timer.warn{color:#ff6b6b;font-weight:700}
+  #mini{position:absolute;top:44px;left:14px;border:1px solid #2c3b35;background:#000;opacity:.92;
+    box-shadow:0 2px 10px rgba(0,0,0,.6)}
+  #mini.hidden{display:none}
+  #overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    background:rgba(0,0,0,.74);padding:20px;box-sizing:border-box}
+  .card{text-align:center;max-width:460px;line-height:1.7}
+  .card h1{font-size:clamp(30px,7vw,52px);margin:0 0 6px;letter-spacing:3px;color:var(--accent)}
+  .card p{margin:6px 0}
+  .dim{opacity:.7;font-size:14px}
+  .big{font-size:18px;color:#fff;margin:10px 0}
+  button{font:inherit;background:#1d2a24;color:#d6ffe4;border:1px solid #3d6b52;
+    padding:11px 26px;border-radius:8px;cursor:pointer;margin:8px 4px}
+  button:hover{background:#25382f}
+  button:active{background:#2c4438}
+  .credit{margin-top:28px;font-size:12px;opacity:.6;line-height:1.5}
+  .logo{font-family:"D-DIN","DIN Alternate","Barlow Condensed","Arial Narrow",sans-serif;
+    font-weight:700;letter-spacing:2px;color:#e6e6e6}
+  .logo sup{color:#e5484d;font-size:.8em;margin-left:1px}
+  #touch{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:none;
+    grid-template-columns:repeat(3,64px);grid-template-rows:repeat(2,64px);gap:8px}
+  #touch button{margin:0;padding:0;font-size:22px;background:rgba(20,30,26,.6);
+    border-color:#3d6b52;touch-action:none;-webkit-tap-highlight-color:transparent}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="view"></canvas>
+  <div id="hud"><span id="timer">남은 시간 04:00</span><span class="dim">M: 평면도 · 드래그/화살표: 회전</span></div>
+  <canvas id="mini"></canvas>
+
+  <div id="touch">
+    <button data-k="left">◀</button><button data-k="fwd">▲</button><button data-k="right">▶</button>
+    <button data-k="sl">⇠</button><button data-k="back">▼</button><button data-k="sr">⇢</button>
+  </div>
+
+  <div id="overlay">
+    <div class="card" id="title">
+      <h1>미로 탈출</h1>
+      <p>전체 지도는 알 수 없습니다.<br>눈에 보이는 길만 따라 걸으며 제한 시간 안에 출구를 찾으세요.</p>
+      <p class="dim">키보드: ↑↓/W·S 이동 · ←→/A·D 회전 · Q·E 옆걸음<br>
+      마우스/터치: 화면 드래그로 회전, 하단 버튼으로 이동<br>
+      제한 시간 4분 · 평면도는 지나간 길만 기록됩니다</p>
+      <button id="startBtn">시작</button>
+      <div class="credit">
+        <div class="logo">LLOYD'S BALCONY LAB<sup>*</sup></div>
+        <div>*아직 실험 중</div>
+        <div>with claude · <a href="https://github.com/lloydknam" target="_blank" rel="noopener" style="color:inherit">GitHub(@lloydknam)</a></div>
+      </div>
+    </div>
+    <div class="card" id="end" style="display:none">
+      <h1 id="endTitle">탈출 성공!</h1>
+      <p class="big" id="result"></p>
+      <button id="againBtn">새 미로 도전</button>
+      <div class="credit">
+        <div class="logo">LLOYD'S BALCONY LAB<sup>*</sup></div>
+        <div>*아직 실험 중</div>
+        <div>with claude · <a href="https://github.com/lloydknam" target="_blank" rel="noopener" style="color:inherit">GitHub(@lloydknam)</a></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const cv = document.getElementById('view');
+  const ctx = cv.getContext('2d');
+  const mini = document.getElementById('mini');
+  const mctx = mini.getContext('2d');
+  const timerEl = document.getElementById('timer');
+  const overlay = document.getElementById('overlay');
+  const titleEl = document.getElementById('title');
+  const endEl = document.getElementById('end');
+  const endTitleEl = document.getElementById('endTitle');
+  const resultEl = document.getElementById('result');
+  const touchEl = document.getElementById('touch');
+
+  const FOV = Math.PI / 3;
+  const SPEED = 3.0, ROT = 2.2, RADIUS = 0.22;
+  const CELLS = 21;              // 미로 한 변의 칸 수 (난이도)
+  const LIMIT = 240;             // 제한 시간(초)
+
+  let W = 0, H = 0, zbuf = new Float32Array(0);
+  let g = null, S = 0, px = 1.5, py = 1.5, pa = 0;
+  let ex = -1, ey = -1, seen = null;
+  let state = 'title', elapsed = 0, walked = 0, shownSec = -1;
+  let cs = 4;
+
+  /* ---------- 미로 생성 (recursive backtracker) ---------- */
+  function makeMaze(n) {
+    const size = 2 * n + 1;
+    const grid = Array.from({ length: size }, () => Array(size).fill(1));
+    const stack = [[1, 1]];
+    grid[1][1] = 0;
+    const dirs = [[0, -2], [2, 0], [0, 2], [-2, 0]];
+    while (stack.length) {
+      const [x, y] = stack[stack.length - 1];
+      const opts = dirs.filter(([dx, dy]) => {
+        const nx = x + dx, ny = y + dy;
+        return nx > 0 && ny > 0 && nx < size - 1 && ny < size - 1 && grid[ny][nx] === 1;
+      });
+      if (!opts.length) { stack.pop(); continue; }
+      const [dx, dy] = opts[Math.floor(Math.random() * opts.length)];
+      grid[y + dy / 2][x + dx / 2] = 0;
+      grid[y + dy][x + dx] = 0;
+      stack.push([x + dx, y + dy]);
+    }
+    // 약간의 우회로를 만들어 복잡도 추가
+    for (let y = 2; y < size - 2; y++)
+      for (let x = 2; x < size - 2; x++)
+        if (grid[y][x] === 1 && Math.random() < 0.035) {
+          const horiz = grid[y][x - 1] === 0 && grid[y][x + 1] === 0;
+          const vert  = grid[y - 1][x] === 0 && grid[y + 1][x] === 0;
+          if (horiz !== vert) grid[y][x] = 0;
+        }
+    return grid;
+  }
+
+  // 시작점에서 가장 먼 칸 = 출구
+  function farthest(grid, sx, sy) {
+    const size = grid.length;
+    const dist = Array.from({ length: size }, () => Array(size).fill(-1));
+    const q = [[sx, sy]];
+    dist[sy][sx] = 0;
+    let best = [sx, sy], bd = 0;
+    for (let i = 0; i < q.length; i++) {
+      const [x, y] = q[i];
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (grid[ny][nx] === 0 && dist[ny][nx] < 0) {
+          dist[ny][nx] = dist[y][x] + 1;
+          q.push([nx, ny]);
+          if (dist[ny][nx] > bd) { bd = dist[ny][nx]; best = [nx, ny]; }
+        }
+      }
+    }
+    return best;
+  }
+
+  /* ---------- 충돌 / 시야 기록 ---------- */
+  function canMove(x, y) {
+    for (const [dx, dy] of [[RADIUS, RADIUS], [-RADIUS, RADIUS], [RADIUS, -RADIUS], [-RADIUS, -RADIUS]])
+      if (g[Math.floor(y + dy)][Math.floor(x + dx)] !== 0) return false;
+    return true;
+  }
+
+  // 지나간 칸 주변(3x3)만 기억 — 전체 지도는 보이지 않음
+  function reveal() {
+    const cx = Math.floor(px), cy = Math.floor(py);
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = cx + dx, y = cy + dy;
+        if (x >= 0 && y >= 0 && x < S && y < S) seen[y * S + x] = 1;
+      }
+  }
+
+  /* ---------- 레이캐스팅 (DDA) ---------- */
+  function castRay(rx, ry, dx, dy) {
+    let mapX = Math.floor(rx), mapY = Math.floor(ry);
+    const ddx = Math.abs(1 / dx), ddy = Math.abs(1 / dy);
+    let stepX, stepY, sideX, sideY;
+    if (dx < 0) { stepX = -1; sideX = (rx - mapX) * ddx; }
+    else        { stepX = 1;  sideX = (mapX + 1 - rx) * ddx; }
+    if (dy < 0) { stepY = -1; sideY = (ry - mapY) * ddy; }
+    else        { stepY = 1;  sideY = (mapY + 1 - ry) * ddy; }
+    let side = 0;
+    for (let i = 0; i < 400; i++) {
+      if (sideX < sideY) { sideX += ddx; mapX += stepX; side = 0; }
+      else               { sideY += ddy; mapY += stepY; side = 1; }
+      if (mapX < 0 || mapY < 0 || mapX >= S || mapY >= S || g[mapY][mapX] !== 0) break;
+    }
+    const t = side === 0
+      ? (mapX - rx + (1 - stepX) / 2) / dx
+      : (mapY - ry + (1 - stepY) / 2) / dy;
+    const wallX = side === 0 ? ry + t * dy : rx + t * dx;
+    return { t: Math.abs(t), side, mapX, mapY, frac: wallX - Math.floor(wallX) };
+  }
+
+  const hash = (x, y) => (((x * 73856093) ^ (y * 19349663)) & 255) / 255;
+
+  function normAngle(a) {
+    while (a > Math.PI) a -= 2 * Math.PI;
+    while (a < -Math.PI) a += 2 * Math.PI;
+    return a;
+  }
+
+  /* ---------- 렌더링 ---------- */
+  function render(now) {
+    const w = W, h = H;
+
+    // 천장 / 바닥 (어두운 기본 톤)
+    const ceil = ctx.createLinearGradient(0, 0, 0, h / 2);
+    ceil.addColorStop(0, '#05070a'); ceil.addColorStop(1, '#171d28');
+    ctx.fillStyle = ceil; ctx.fillRect(0, 0, w, h / 2 + 1);
+    const floor = ctx.createLinearGradient(0, h / 2, 0, h);
+    floor.addColorStop(0, '#16130e'); floor.addColorStop(1, '#070504');
+    ctx.fillStyle = floor; ctx.fillRect(0, h / 2, w, h / 2);
+
+    // 천장 조명 스포트 (벽 사이 거리감 표현용 점광원 느낌)
+    const flicker = 0.93 + 0.05 * Math.sin(now / 170) + 0.02 * Math.sin(now / 611);
+
+    // 벽: 플레이어 손전등(따뜻한 색) + 거리 감쇠 + 면 음영
+    for (let x = 0; x < w; x++) {
+      const a = pa - FOV / 2 + (x / w) * FOV;
+      const r = castRay(px, py, Math.cos(a), Math.sin(a));
+      const dist = r.t * Math.cos(a - pa);
+      zbuf[x] = dist;
+      const lineH = Math.min(h * 3, h / Math.max(dist, 0.0001));
+      const top = (h - lineH) / 2;
+
+      const torch = Math.pow(Math.max(0, 1 - dist / 13), 1.5);   // 가까울수록 밝음
+      const light = (0.06 + 0.94 * torch) * flicker;
+      const side = r.side ? 0.68 : 1;                            // 면 음영
+      const tex = 0.88 + 0.12 * hash(r.mapX, r.mapY);
+      const edge = (r.frac < 0.035 || r.frac > 0.965) ? 0.6 : 1; // 벽돌 모서리
+      const k = light * side * tex * edge;
+
+      // 따뜻한 조명색 (R > G > B)
+      ctx.fillStyle = `rgb(${(150 * k) | 0},${(128 * k) | 0},${(98 * k) | 0})`;
+      ctx.fillRect(x, top, 1, lineH);
+    }
+
+    drawExit(w, h, now);
+
+    // 바닥에 드리워진 손전등 빛 원뿔
+    const pool = ctx.createRadialGradient(w / 2, h * 0.92, 0, w / 2, h * 0.92, h * 0.6);
+    pool.addColorStop(0, `rgba(255,196,130,${0.22 * flicker})`);
+    pool.addColorStop(1, 'rgba(255,196,130,0)');
+    ctx.fillStyle = pool;
+    ctx.fillRect(0, h / 2, w, h / 2);
+
+    // 비네트 (가장자리 어둡게)
+    const vig = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.7);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(0,0,0,0.7)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // 출구: 벽 뒤면 가려지는 녹색 빛 기둥
+  function drawExit(w, h, now) {
+    if (ex < 0) return;
+    const vx = ex + 0.5 - px, vy = ey + 0.5 - py;
+    const d = Math.hypot(vx, vy);
+    const ang = normAngle(Math.atan2(vy, vx) - pa);
+    if (Math.abs(ang) > FOV / 2 + 0.15) return;
+    const sx = w / 2 + (Math.tan(ang) / Math.tan(FOV / 2)) * (w / 2);
+    const col = Math.floor(sx);
+    const depth = d * Math.cos(ang);
+    if (col < 0 || col >= w || zbuf[col] < depth) return;   // 벽에 가려짐
+
+    const size = Math.max(6, (h * 0.45) / depth);
+    const pulse = 0.75 + 0.25 * Math.sin(now / 280);
+
+    const beamW = Math.max(2, size * 0.22);
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, 'rgba(90,255,150,0)');
+    bg.addColorStop(0.5, `rgba(90,255,150,${0.32 * pulse})`);
+    bg.addColorStop(1, 'rgba(90,255,150,0)');
+    ctx.fillStyle = bg;
+    ctx.fillRect(sx - beamW, 0, beamW * 2, h);
+
+    const glow = ctx.createRadialGradient(sx, h / 2, 0, sx, h / 2, size * 2);
+    glow.addColorStop(0, `rgba(210,255,225,${pulse})`);
+    glow.addColorStop(0.25, `rgba(70,255,130,${0.55 * pulse})`);
+    glow.addColorStop(1, 'rgba(0,255,100,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(sx - size * 2, h / 2 - size * 2, size * 4, size * 4);
+  }
+
+  // 평면도: 지나간 길 + 현재 위치/방향 (출구는 표시하지 않음)
+  function drawMini() {
+    const cw = S * cs;
+    if (mini.width !== cw) { mini.width = cw; mini.height = cw; }
+    mctx.fillStyle = '#000';
+    mctx.fillRect(0, 0, cw, cw);
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        if (!seen[y * S + x]) continue;
+        mctx.fillStyle = g[y][x] ? '#3b4a44' : '#16261f';
+        mctx.fillRect(x * cs, y * cs, cs, cs);
+      }
+    const cx = px * cs, cy = py * cs;
+    mctx.strokeStyle = '#ff5d5d'; mctx.lineWidth = 2;
+    mctx.beginPath(); mctx.moveTo(cx, cy);
+    mctx.lineTo(cx + Math.cos(pa) * cs * 2.2, cy + Math.sin(pa) * cs * 2.2); mctx.stroke();
+    mctx.fillStyle = '#ff5d5d';
+    mctx.beginPath(); mctx.arc(cx, cy, Math.max(2, cs * 0.6), 0, Math.PI * 2); mctx.fill();
+  }
+
+  /* ---------- 상태 갱신 ---------- */
+  const keys = {};
+  function update(dt) {
+    elapsed += dt;
+    const turn = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    pa += turn * ROT * dt;
+    const fw = (keys.fwd ? 1 : 0) - (keys.back ? 1 : 0);
+    const st = (keys.sr ? 1 : 0) - (keys.sl ? 1 : 0);
+    const mx = (Math.cos(pa) * fw + Math.cos(pa + Math.PI / 2) * st) * SPEED * dt;
+    const my = (Math.sin(pa) * fw + Math.sin(pa + Math.PI / 2) * st) * SPEED * dt;
+    const ox = px, oy = py;
+    if (canMove(px + mx, py)) px += mx;
+    if (canMove(px, py + my)) py += my;
+    walked += Math.hypot(px - ox, py - oy);
+    reveal();
+    if (Math.floor(px) === ex && Math.floor(py) === ey) { finish(true); return; }
+    if (LIMIT - elapsed <= 0) finish(false);
+  }
+
+  function fmt(sec) {
+    const s = Math.max(0, Math.ceil(sec)), m = Math.floor(s / 60);
+    return String(m).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function updateTimer() {
+    const left = LIMIT - elapsed;
+    timerEl.textContent = (state === 'play' ? '남은 시간 ' : '제한 시간 ') + fmt(state === 'play' ? left : LIMIT);
+    timerEl.classList.toggle('warn', state === 'play' && left <= 30);
+  }
+
+  function finish(success) {
+    state = success ? 'win' : 'lose';
+    for (const k in keys) keys[k] = false;
+    const straight = Math.hypot(ex + 0.5 - px, ey + 0.5 - py);
+    endTitleEl.textContent = success ? '탈출 성공!' : '시간 초과';
+    resultEl.textContent = success
+      ? `소요 시간 ${fmt(elapsed)} · 이동 거리 ${Math.round(walked)}m`
+      : `이동 거리 ${Math.round(walked)}m · 출구까지 직선거리 약 ${Math.round(straight)}m`;
+    titleEl.style.display = 'none';
+    endEl.style.display = 'block';
+    overlay.style.display = 'flex';
+    touchEl.style.display = 'none';
+    updateTimer();
+  }
+
+  function startGame() {
+    const n = CELLS;
+    S = 2 * n + 1;
+    g = makeMaze(n);
+    const far = farthest(g, 1, 1);
+    ex = far[0]; ey = far[1];
+    px = 1.5; py = 1.5;
+    pa = g[2][1] === 0 ? Math.PI / 2 : 0;   // 처음엔 열린 쪽을 바라봄
+    seen = new Uint8Array(S * S);
+    reveal();
+    elapsed = 0; walked = 0; shownSec = -1;
+    cs = Math.max(4, Math.floor(180 / S));
+    state = 'play';
+    overlay.style.display = 'none';
+    if (touchMode) touchEl.style.display = 'grid';
+    updateTimer();
+  }
+
+  /* ---------- 입력 ---------- */
+  const keyMap = {
+    ArrowUp: 'fwd', KeyW: 'fwd', ArrowDown: 'back', KeyS: 'back',
+    ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+    KeyQ: 'sl', KeyE: 'sr'
+  };
+  addEventListener('keydown', e => {
+    if (e.code === 'KeyM') mini.classList.toggle('hidden');
+    if (e.code === 'Enter' && state !== 'play') startGame();
+    const k = keyMap[e.code];
+    if (k) { keys[k] = true; e.preventDefault(); }
+  });
+  addEventListener('keyup', e => { const k = keyMap[e.code]; if (k) keys[k] = false; });
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+  let dragging = false, lastX = 0;
+  cv.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => {
+    if (!dragging || state !== 'play') return;
+    pa += (e.clientX - lastX) * 0.005;
+    lastX = e.clientX;
+  });
+  const endDrag = () => { dragging = false; };
+  cv.addEventListener('pointerup', endDrag);
+  cv.addEventListener('pointercancel', endDrag);
+
+  document.querySelectorAll('#touch button').forEach(b => {
+    const k = b.dataset.k;
+    const on = e => { e.preventDefault(); keys[k] = true; };
+    const off = e => { e.preventDefault(); keys[k] = false; };
+    b.addEventListener('pointerdown', on);
+    b.addEventListener('pointerup', off);
+    b.addEventListener('pointercancel', off);
+    b.addEventListener('pointerleave', off);
+  });
+
+  document.getElementById('startBtn').addEventListener('click', startGame);
+  document.getElementById('againBtn').addEventListener('click', startGame);
+
+  /* ---------- 루프 ---------- */
+  function resize() {
+    const sc = Math.min(1, 1100 / innerWidth);
+    cv.width = Math.max(320, Math.round(innerWidth * sc));
+    cv.height = Math.max(240, Math.round(innerHeight * sc));
+    W = cv.width; H = cv.height;
+    zbuf = new Float32Array(W);
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  const touchMode = matchMedia('(pointer: coarse)').matches;
+
+  // 시작 전 배경: 임시 미로
+  g = makeMaze(CELLS); S = g.length; seen = new Uint8Array(S * S);
+  reveal();
+
+  let last = performance.now();
+  function frame(t) {
+    const dt = Math.min(0.05, (t - last) / 1000);
+    last = t;
+    if (state === 'play') {
+      update(dt);
+      const sec = Math.floor(elapsed);
+      if (sec !== shownSec) { shownSec = sec; updateTimer(); }
+    }
+    render(t);
+    drawMini();
+    requestAnimationFrame(frame);
+  }
+  updateTimer();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
