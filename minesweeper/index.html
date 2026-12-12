@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#e8edf3">
+  <title>지뢰찾기</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #233044; background: #e8edf3; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 18px; }
+    main { width: min(100%, 860px); }
+    header { display: flex; justify-content: space-between; align-items: end; gap: 12px; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: clamp(1.7rem, 5vw, 2.2rem); letter-spacing: -.05em; }
+    .eyebrow { margin: 0 0 4px; color: #64748b; font-size: .72rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; border: 1px solid #d5dde7; border-radius: 12px 12px 0 0; background: #f8fafc; }
+    .stats { display: flex; gap: 14px; font-variant-numeric: tabular-nums; font-weight: 800; }
+    .stats span { color: #64748b; font-size: .75rem; }
+    .actions { display: flex; gap: 8px; }
+    select, button { min-height: 40px; border: 1px solid #c8d2df; border-radius: 8px; padding: 7px 11px; background: white; color: #233044; font: inherit; font-weight: 700; cursor: pointer; }
+    button.primary { border-color: #315a91; background: #315a91; color: white; }
+    button.active { border-color: #d97706; background: #fff7ed; color: #9a3412; }
+    button:focus-visible, select:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+    #status { min-height: 25px; margin: 10px 0; color: #475569; font-size: .9rem; font-weight: 700; }
+    .board-scroll { overflow: auto; padding: 12px; border: 1px solid #c5cfdb; border-top: 0; border-radius: 0 0 12px 12px; background: #cbd5e1; }
+    #board { display: grid; gap: 3px; width: max-content; margin: auto; }
+    .cell { display: grid; place-items: center; width: var(--cell); height: var(--cell); border: 0; border-radius: 3px; padding: 0; background: #e2e8f0; box-shadow: inset 2px 2px #fff, inset -2px -2px #94a3b8; color: #334155; font-size: calc(var(--cell) * .58); font-weight: 900; line-height: 1; cursor: pointer; }
+    .cell.open { background: #f8fafc; box-shadow: inset 0 0 0 1px #cbd5e1; cursor: default; }
+    .cell.mine { background: #fecaca; }
+    .n1 { color: #2563eb; } .n2 { color: #15803d; } .n3 { color: #dc2626; } .n4 { color: #6d28d9; }
+    .help { margin: 12px 0 0; color: #64748b; font-size: .82rem; }
+    @media (max-width: 500px) { body { padding: 12px; } header { align-items: start; flex-direction: column; } .toolbar { align-items: flex-start; flex-direction: column; } .board-scroll { padding: 8px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div><p class="eyebrow">숫자를 단서로 지뢰를 피하세요</p><h1>지뢰찾기</h1></div>
+      <div class="stats"><div><span>남은 지뢰</span> <strong id="remaining">10</strong></div><div><span>시간</span> <strong id="time">0</strong></div></div>
+    </header>
+    <section class="toolbar" aria-label="게임 설정">
+      <label>난이도
+        <select id="difficulty">
+          <option value="beginner">초급 · 9×9</option>
+          <option value="intermediate">중급 · 16×16</option>
+          <option value="expert">고급 · 16×30</option>
+        </select>
+      </label>
+      <div class="actions">
+        <button id="flag-mode" type="button" aria-pressed="false">깃발 모드</button>
+        <button class="primary" id="new-game" type="button">새 게임</button>
+      </div>
+    </section>
+    <p id="status" role="status" aria-live="polite">첫 칸을 눌러 시작하세요. 첫 클릭은 안전합니다.</p>
+    <div class="board-scroll"><div id="board" role="grid" aria-label="지뢰찾기 보드"></div></div>
+    <p class="help">칸을 눌러 열고, 우클릭 또는 깃발 모드로 지뢰를 표시하세요.</p>
+  </main>
+  <script>
+    (() => {
+      const boardElement = document.querySelector("#board");
+      const statusElement = document.querySelector("#status");
+      const remainingElement = document.querySelector("#remaining");
+      const timeElement = document.querySelector("#time");
+      const difficultyElement = document.querySelector("#difficulty");
+      const flagButton = document.querySelector("#flag-mode");
+      const presets = {
+        beginner: { rows: 9, cols: 9, mines: 10, cell: 34 },
+        intermediate: { rows: 16, cols: 16, mines: 40, cell: 30 },
+        expert: { rows: 16, cols: 30, mines: 99, cell: 27 }
+      };
+      let config, cells, started, finished, flagMode, flags, seconds, timer;
+
+      function reset() {
+        clearInterval(timer);
+        config = presets[difficultyElement.value];
+        cells = Array.from({ length: config.rows * config.cols }, () => ({ mine: false, open: false, flag: false, count: 0 }));
+        started = false; finished = false; flagMode = false; flags = 0; seconds = 0;
+        boardElement.style.setProperty("--cell", `${config.cell}px`);
+        boardElement.style.gridTemplateColumns = `repeat(${config.cols}, var(--cell))`;
+        flagButton.classList.remove("active");
+        flagButton.setAttribute("aria-pressed", "false");
+        statusElement.textContent = "첫 칸을 눌러 시작하세요. 첫 클릭은 안전합니다.";
+        updateStats(); render();
+      }
+
+      function neighbors(index) {
+        const row = Math.floor(index / config.cols), col = index % config.cols;
+        const result = [];
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const y = row + dy, x = col + dx;
+          if (y >= 0 && y < config.rows && x >= 0 && x < config.cols) result.push(y * config.cols + x);
+        }
+        return result;
+      }
+
+      function placeMines(firstIndex) {
+        const safe = new Set([firstIndex, ...neighbors(firstIndex)]);
+        const available = cells.map((_, index) => index).filter(index => !safe.has(index));
+        for (let i = 0; i < config.mines; i++) {
+          const random = i + Math.floor(Math.random() * (available.length - i));
+          [available[i], available[random]] = [available[random], available[i]];
+          cells[available[i]].mine = true;
+        }
+        cells.forEach((cell, index) => {
+          if (!cell.mine) cell.count = neighbors(index).filter(next => cells[next].mine).length;
+        });
+      }
+
+      function startTimer() {
+        if (started) return;
+        started = true;
+        timer = setInterval(() => { seconds++; updateStats(); }, 1000);
+      }
+
+      function updateStats() {
+        remainingElement.textContent = config.mines - flags;
+        timeElement.textContent = seconds;
+      }
+
+      function render() {
+        boardElement.replaceChildren();
+        cells.forEach((cell, index) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = `cell${cell.open ? " open" : ""}${cell.mine && cell.open ? " mine" : ""}${cell.open && cell.count ? ` n${Math.min(cell.count, 4)}` : ""}`;
+          button.dataset.index = index;
+          button.setAttribute("role", "gridcell");
+          button.setAttribute("aria-label", cell.flag ? "깃발 표시" : cell.open ? (cell.mine ? "지뢰" : cell.count ? `주변 지뢰 ${cell.count}개` : "빈칸") : "닫힌 칸");
+          if (cell.flag) button.textContent = "⚑";
+          else if (cell.open && cell.mine) button.textContent = "✹";
+          else if (cell.open && cell.count) button.textContent = cell.count;
+          boardElement.append(button);
+        });
+      }
+
+      function winIfComplete() {
+        if (cells.every(cell => cell.mine || cell.open)) {
+          finished = true; clearInterval(timer);
+          statusElement.textContent = "성공! 모든 안전한 칸을 열었습니다.";
+          render();
+        }
+      }
+
+      function reveal(index) {
+        const first = cells[index];
+        if (finished || first.flag || first.open) return;
+        if (!started) { placeMines(index); startTimer(); }
+        if (first.mine) {
+          cells.forEach(cell => { if (cell.mine) cell.open = true; });
+          finished = true; clearInterval(timer);
+          statusElement.textContent = "지뢰를 밟았습니다. 새 게임으로 다시 도전하세요.";
+          render(); return;
+        }
+        const queue = [index];
+        while (queue.length) {
+          const current = queue.pop(), cell = cells[current];
+          if (cell.open || cell.flag) continue;
+          cell.open = true;
+          if (!cell.count) neighbors(current).forEach(next => {
+            if (!cells[next].open && !cells[next].mine) queue.push(next);
+          });
+        }
+        render(); winIfComplete();
+      }
+
+      function toggleFlag(index) {
+        const cell = cells[index];
+        if (finished || cell.open) return;
+        if (cell.flag) { cell.flag = false; flags--; }
+        else if (flags < config.mines) { cell.flag = true; flags++; }
+        updateStats(); render();
+      }
+
+      boardElement.addEventListener("click", event => {
+        const button = event.target.closest("[data-index]");
+        if (!button) return;
+        const index = Number(button.dataset.index);
+        if (flagMode) toggleFlag(index);
+        else reveal(index);
+      });
+      boardElement.addEventListener("contextmenu", event => {
+        const button = event.target.closest("[data-index]");
+        if (!button) return;
+        event.preventDefault(); toggleFlag(Number(button.dataset.index));
+      });
+      flagButton.addEventListener("click", () => {
+        flagMode = !flagMode;
+        flagButton.classList.toggle("active", flagMode);
+        flagButton.setAttribute("aria-pressed", String(flagMode));
+      });
+      document.querySelector("#new-game").addEventListener("click", reset);
+      difficultyElement.addEventListener("change", reset);
+      reset();
+    })();
+  </script>
+</body>
+</html>

@@ -7,3 +7,6 @@
 - [tetris](tetris/) — 테트리스
 - [2048](2048/) — 2048
 - [flappy-bird](flappy-bird/) — 플래피 버드
+- [snake](snake/) — 스네이크
+- [minesweeper](minesweeper/) — 지뢰찾기
+- [space-shooter](space-shooter/) — 우주 슈팅

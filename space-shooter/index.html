@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d1b">
+  <title>우주 슈팅</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #080d1b; color: #eef2ff; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 18px; background: radial-gradient(ellipse at 50% 0%, #172443, transparent 60%), #080d1b; }
+    main { width: min(100%, 430px); }
+    header { display: flex; justify-content: space-between; align-items: end; gap: 12px; margin-bottom: 12px; }
+    .eyebrow { margin: 0 0 4px; color: #9ba9c9; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(1.7rem, 6vw, 2.2rem); letter-spacing: -.05em; }
+    .stats { display: flex; gap: 7px; }
+    .stat { min-width: 62px; padding: 6px 9px; border: 1px solid #293754; border-radius: 9px; background: #121b2d; text-align: center; }
+    .stat span { display: block; color: #9ba9c9; font-size: .62rem; font-weight: 800; letter-spacing: .08em; }
+    .stat strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+    .arena { position: relative; overflow: hidden; border: 1px solid #35466b; border-radius: 14px; background: #080d1b; box-shadow: 0 20px 55px #0007; }
+    canvas { display: block; width: min(100%, 360px); height: auto; margin: auto; touch-action: none; }
+    .overlay { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; padding: 20px; background: #070b16c9; text-align: center; }
+    .overlay[hidden] { display: none; }
+    .overlay h2 { margin: 0; font-size: 1.9rem; }
+    .overlay p { margin: 0; color: #aab6d0; }
+    button { border: 1px solid #405b99; border-radius: 9px; padding: 10px 14px; background: #263d70; color: #f5f7ff; font: inherit; font-weight: 800; cursor: pointer; touch-action: none; }
+    button:hover, button.active { background: #36569a; }
+    button:focus-visible { outline: 3px solid #9db8ff; outline-offset: 3px; }
+    .controls { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 9px; margin-top: 12px; }
+    .controls button { min-height: 48px; font-size: 1.1rem; }
+    .help { margin: 10px 0 0; color: #9ba9c9; text-align: center; font-size: .8rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div><p class="eyebrow">침략자를 물리치고 지구를 지키세요</p><h1>우주 슈팅</h1></div>
+      <div class="stats">
+        <div class="stat"><span>점수</span><strong id="score">0</strong></div>
+        <div class="stat"><span>목숨</span><strong id="lives">3</strong></div>
+        <div class="stat"><span>웨이브</span><strong id="wave">1</strong></div>
+      </div>
+    </header>
+    <section class="arena" aria-label="우주 슈팅 게임">
+      <canvas id="game" width="360" height="480" aria-label="우주선을 움직여 적을 격추하세요"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 id="message">출격 준비!</h2>
+        <p id="instructions">← → 이동 · Space 발사 · P 일시정지</p>
+        <button id="start" type="button">게임 시작</button>
+      </div>
+    </section>
+    <div class="controls" aria-label="터치 조작">
+      <button data-control="left">← 이동</button>
+      <button data-control="right">이동 →</button>
+      <button data-control="fire">발사</button>
+    </div>
+    <p class="help">화살표 키 또는 버튼으로 이동하고, Space 또는 발사 버튼을 누르세요.</p>
+  </main>
+  <script>
+    (() => {
+      const canvas = document.querySelector("#game");
+      const ctx = canvas.getContext("2d");
+      const overlay = document.querySelector("#overlay");
+      const message = document.querySelector("#message");
+      const instructions = document.querySelector("#instructions");
+      const startButton = document.querySelector("#start");
+      const scoreLabel = document.querySelector("#score");
+      const livesLabel = document.querySelector("#lives");
+      const waveLabel = document.querySelector("#wave");
+      const width = canvas.width, height = canvas.height;
+      const player = { x: width / 2, y: height - 38, width: 28, height: 22, speed: 250 };
+      const keys = new Set();
+      let enemies = [], bullets = [], enemyBullets = [];
+      let score = 0, lives = 3, wave = 1, direction = 1;
+      let running = false, gameOver = false, lastTime = 0, lastShot = 0, enemyFire = 0, raf = 0;
+      let stars = Array.from({ length: 48 }, () => ({ x: Math.random() * width, y: Math.random() * height, r: Math.random() * 1.5 + .4 }));
+
+      function createWave() {
+        enemies = [];
+        for (let row = 0; row < 4; row++) for (let col = 0; col < 7; col++) {
+          enemies.push({ x: 38 + col * 43, y: 58 + row * 32, row, alive: true });
+        }
+        direction = 1;
+        waveLabel.textContent = wave;
+      }
+
+      function reset() {
+        score = 0; lives = 3; wave = 1; bullets = []; enemyBullets = [];
+        player.x = width / 2; gameOver = false;
+        scoreLabel.textContent = "0"; livesLabel.textContent = "3";
+        createWave(); draw();
+      }
+
+      function drawEnemy(enemy) {
+        const colors = ["#8bf36a", "#78e8a4", "#67dbe7", "#ae91ff"];
+        ctx.fillStyle = colors[enemy.row];
+        const x = enemy.x, y = enemy.y;
+        ctx.fillRect(x - 10, y - 5, 20, 14);
+        ctx.fillRect(x - 14, y, 5, 8); ctx.fillRect(x + 9, y, 5, 8);
+        ctx.fillRect(x - 7, y + 9, 4, 5); ctx.fillRect(x + 4, y + 9, 4, 5);
+        ctx.fillStyle = "#101629";
+        ctx.fillRect(x - 6, y - 1, 3, 4); ctx.fillRect(x + 3, y - 1, 3, 4);
+      }
+
+      function draw() {
+        ctx.fillStyle = "#080d1b"; ctx.fillRect(0, 0, width, height);
+        ctx.fillStyle = "#a9b9e8";
+        stars.forEach(star => { ctx.globalAlpha = .35 + (star.y % 4) * .12; ctx.fillRect(star.x, star.y, star.r, star.r); });
+        ctx.globalAlpha = 1;
+        enemies.forEach(enemy => { if (enemy.alive) drawEnemy(enemy); });
+        ctx.fillStyle = "#7de8ff";
+        bullets.forEach(bullet => ctx.fillRect(bullet.x - 2, bullet.y - 7, 4, 12));
+        ctx.fillStyle = "#ff788b";
+        enemyBullets.forEach(bullet => ctx.fillRect(bullet.x - 2, bullet.y - 5, 4, 10));
+
+        ctx.fillStyle = "#80d9ff";
+        ctx.beginPath(); ctx.moveTo(player.x, player.y - 15); ctx.lineTo(player.x - 15, player.y + 9); ctx.lineTo(player.x + 15, player.y + 9); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#d5f7ff"; ctx.fillRect(player.x - 4, player.y - 3, 8, 8);
+        ctx.fillStyle = "#ffb05e"; ctx.fillRect(player.x - 4, player.y + 9, 8, 6);
+      }
+
+      function endGame() {
+        running = false; gameOver = true;
+        message.textContent = "게임 오버";
+        instructions.textContent = `최종 점수 ${score}점 · 웨이브 ${wave}`;
+        startButton.textContent = "다시 시작";
+        overlay.hidden = false;
+      }
+
+      function update(delta, time) {
+        if (keys.has("ArrowLeft") || keys.has("a")) player.x -= player.speed * delta;
+        if (keys.has("ArrowRight") || keys.has("d")) player.x += player.speed * delta;
+        player.x = Math.max(18, Math.min(width - 18, player.x));
+        if (keys.has(" ") && time - lastShot > 240) {
+          bullets.push({ x: player.x, y: player.y - 14 }); lastShot = time;
+        }
+        bullets.forEach(bullet => { bullet.y -= 390 * delta; });
+        enemyBullets.forEach(bullet => { bullet.y += 190 * delta; });
+        bullets = bullets.filter(bullet => bullet.y > -12);
+        enemyBullets = enemyBullets.filter(bullet => bullet.y < height + 12);
+
+        let edgeHit = false;
+        enemies.forEach(enemy => {
+          if (!enemy.alive) return;
+          enemy.x += direction * (32 + wave * 7) * delta;
+          if (enemy.x < 18 || enemy.x > width - 18) edgeHit = true;
+        });
+        if (edgeHit) {
+          direction *= -1;
+          enemies.forEach(enemy => { if (enemy.alive) enemy.y += 12; });
+        }
+
+        for (const bullet of bullets) {
+          const target = enemies.find(enemy => enemy.alive && Math.abs(bullet.x - enemy.x) < 15 && Math.abs(bullet.y - enemy.y) < 13);
+          if (target) {
+            target.alive = false; bullet.y = -100;
+            score += (4 - target.row) * 10; scoreLabel.textContent = score;
+          }
+        }
+        const hit = enemyBullets.findIndex(bullet => Math.abs(bullet.x - player.x) < 18 && Math.abs(bullet.y - player.y) < 16);
+        if (hit !== -1) {
+          enemyBullets.splice(hit, 1); lives--; livesLabel.textContent = lives;
+          if (lives <= 0) { endGame(); return; }
+        }
+        if (enemies.some(enemy => enemy.alive && enemy.y > player.y - 25)) { endGame(); return; }
+        if (!enemies.some(enemy => enemy.alive)) { wave++; createWave(); }
+
+        enemyFire += delta;
+        if (enemyFire > Math.max(.45, 1.15 - wave * .08)) {
+          const shooters = enemies.filter(enemy => enemy.alive);
+          if (shooters.length) {
+            const shooter = shooters[Math.floor(Math.random() * shooters.length)];
+            enemyBullets.push({ x: shooter.x, y: shooter.y + 10 });
+          }
+          enemyFire = 0;
+        }
+        stars.forEach(star => { star.y += (15 + star.r * 10) * delta; if (star.y > height) { star.y = 0; star.x = Math.random() * width; } });
+      }
+
+      function frame(time) {
+        if (!running) return;
+        const delta = Math.min((time - lastTime) / 1000, .04);
+        lastTime = time; update(delta, time); draw();
+        if (running) raf = requestAnimationFrame(frame);
+      }
+
+      function start() {
+        if (gameOver) reset();
+        running = true; overlay.hidden = true; lastTime = performance.now();
+        cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
+      }
+
+      function pause() {
+        running = false; cancelAnimationFrame(raf);
+        message.textContent = "일시정지"; instructions.textContent = "준비되면 다시 출격하세요.";
+        startButton.textContent = "계속하기"; overlay.hidden = false;
+      }
+
+      document.addEventListener("keydown", event => {
+        if (["ArrowLeft", "ArrowRight", " "].includes(event.key)) event.preventDefault();
+        keys.add(event.key);
+        if (event.key.toLowerCase() === "p") running ? pause() : start();
+      });
+      document.addEventListener("keyup", event => keys.delete(event.key));
+      window.addEventListener("blur", () => keys.clear());
+      document.querySelectorAll("[data-control]").forEach(button => {
+        const control = button.dataset.control;
+        const key = control === "left" ? "ArrowLeft" : control === "right" ? "ArrowRight" : " ";
+        button.addEventListener("pointerdown", event => { event.preventDefault(); keys.add(key); button.classList.add("active"); });
+        for (const type of ["pointerup", "pointerleave", "pointercancel"]) button.addEventListener(type, () => { keys.delete(key); button.classList.remove("active"); });
+      });
+      startButton.addEventListener("click", start);
+      reset();
+    })();
+  </script>
+</body>
+</html>
