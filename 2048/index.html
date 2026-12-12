@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf8ef">
+  <title>2048</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #776e65; background: #faf8ef; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 18px; }
+    main { width: min(100%, 470px); }
+    header { display: flex; justify-content: space-between; align-items: end; gap: 12px; }
+    h1 { margin: 0; color: #776e65; font-size: clamp(3rem, 14vw, 5rem); line-height: .95; letter-spacing: -.08em; }
+    .scores { display: flex; gap: 8px; }
+    .score-box { min-width: 76px; padding: 7px 12px; border-radius: 6px; background: #bbada0; color: white; text-align: center; }
+    .score-box span { display: block; font-size: .65rem; font-weight: 800; letter-spacing: .08em; }
+    .score-box strong { font-size: 1.15rem; }
+    .intro { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 18px 0 12px; }
+    .intro p { margin: 0; font-size: .9rem; }
+    button { border: 0; border-radius: 6px; padding: 11px 14px; background: #8f7a66; color: white; font: inherit; font-weight: 800; cursor: pointer; touch-action: manipulation; }
+    button:hover { background: #776452; }
+    button:focus-visible { outline: 3px solid #edc22e; outline-offset: 3px; }
+    #status { min-height: 24px; margin: 0 0 8px; font-size: .9rem; font-weight: 700; }
+    #board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 10px; border-radius: 8px; background: #bbada0; touch-action: none; user-select: none; }
+    .cell { display: grid; place-items: center; aspect-ratio: 1; border-radius: 5px; background: #cdc1b4; font-size: clamp(1.4rem, 9vw, 2.5rem); font-weight: 800; font-variant-numeric: tabular-nums; }
+    .cell[data-value="2"] { background: #eee4da; color: #776e65; }
+    .cell[data-value="4"] { background: #ede0c8; color: #776e65; }
+    .cell[data-value="8"] { background: #f2b179; color: #fffaf3; }
+    .cell[data-value="16"] { background: #f59563; color: #fffaf3; }
+    .cell[data-value="32"] { background: #f67c5f; color: #fffaf3; }
+    .cell[data-value="64"] { background: #f65e3b; color: #fffaf3; }
+    .cell[data-value="128"], .cell[data-value="256"], .cell[data-value="512"] { background: #edcf72; color: #fffaf3; font-size: clamp(1.2rem, 7vw, 2rem); }
+    .cell[data-value="1024"], .cell[data-value="2048"] { background: #edc53f; color: #fffaf3; font-size: clamp(1rem, 6vw, 1.7rem); }
+    .help { margin: 14px 0 0; color: #8f857d; text-align: center; font-size: .82rem; }
+    @media (max-width: 380px) { #board { gap: 7px; padding: 7px; } .cell { font-size: 1.7rem; } .score-box { min-width: 64px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>2048</h1>
+      <div class="scores">
+        <div class="score-box"><span>점수</span><strong id="score">0</strong></div>
+        <div class="score-box"><span>최고 점수</span><strong id="best">0</strong></div>
+      </div>
+    </header>
+    <div class="intro">
+      <p>같은 숫자 타일을 합쳐 <strong>2048</strong>을 만드세요.</p>
+      <button id="restart" type="button">새 게임</button>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+    <div id="board" role="grid" aria-label="2048 게임 보드"></div>
+    <p class="help">화살표 키 또는 보드를 쓸어 타일을 움직이세요.</p>
+  </main>
+  <script>
+    (() => {
+      const size = 4;
+      const boardElement = document.querySelector("#board");
+      const scoreElement = document.querySelector("#score");
+      const bestElement = document.querySelector("#best");
+      const statusElement = document.querySelector("#status");
+      let board = [];
+      let score = 0;
+      let best = 0;
+      let won = false;
+      let pointerStart = null;
+
+      function render() {
+        boardElement.replaceChildren();
+        board.forEach((value, index) => {
+          const cell = document.createElement("div");
+          cell.className = "cell";
+          cell.setAttribute("role", "gridcell");
+          cell.setAttribute("aria-label", value ? String(value) : "빈칸");
+          if (value) {
+            cell.textContent = value;
+            cell.dataset.value = String(value);
+          }
+          boardElement.append(cell);
+        });
+        scoreElement.textContent = score;
+        best = Math.max(best, score);
+        bestElement.textContent = best;
+      }
+
+      function spawn() {
+        const empty = [];
+        board.forEach((value, index) => { if (!value) empty.push(index); });
+        if (!empty.length) return;
+        const index = empty[Math.floor(Math.random() * empty.length)];
+        board[index] = Math.random() < .9 ? 2 : 4;
+      }
+
+      function newGame() {
+        board = Array(size * size).fill(0);
+        score = 0;
+        won = false;
+        statusElement.textContent = "";
+        spawn(); spawn(); render();
+      }
+
+      function lineIndexes(direction, line) {
+        return Array.from({ length: size }, (_, step) => {
+          if (direction === "left") return line * size + step;
+          if (direction === "right") return line * size + (size - 1 - step);
+          if (direction === "up") return step * size + line;
+          return (size - 1 - step) * size + line;
+        });
+      }
+
+      function canMove() {
+        if (board.includes(0)) return true;
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const value = board[y * size + x];
+            if (x + 1 < size && value === board[y * size + x + 1]) return true;
+            if (y + 1 < size && value === board[(y + 1) * size + x]) return true;
+          }
+        }
+        return false;
+      }
+
+      function move(direction) {
+        const before = board.join(",");
+        for (let line = 0; line < size; line++) {
+          const indexes = lineIndexes(direction, line);
+          const values = indexes.map(index => board[index]).filter(Boolean);
+          const merged = [];
+          for (let i = 0; i < values.length; i++) {
+            if (values[i] === values[i + 1]) {
+              const value = values[i] * 2;
+              merged.push(value);
+              score += value;
+              i++;
+              if (value === 2048 && !won) {
+                won = true;
+                statusElement.textContent = "2048 완성! 계속 플레이할 수 있어요.";
+              }
+            } else merged.push(values[i]);
+          }
+          indexes.forEach((index, i) => { board[index] = merged[i] || 0; });
+        }
+        if (before === board.join(",")) return;
+        spawn();
+        render();
+        if (!canMove()) statusElement.textContent = "게임 오버! 새 게임을 눌러 다시 도전하세요.";
+      }
+
+      document.addEventListener("keydown", event => {
+        const directions = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+        if (!directions[event.key]) return;
+        event.preventDefault();
+        move(directions[event.key]);
+      });
+
+      boardElement.addEventListener("pointerdown", event => {
+        pointerStart = { x: event.clientX, y: event.clientY };
+      });
+      boardElement.addEventListener("pointerup", event => {
+        if (!pointerStart) return;
+        const dx = event.clientX - pointerStart.x;
+        const dy = event.clientY - pointerStart.y;
+        pointerStart = null;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+        move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"));
+      });
+      boardElement.addEventListener("pointercancel", () => { pointerStart = null; });
+      document.querySelector("#restart").addEventListener("click", newGame);
+      newGame();
+    })();
+  </script>
+</body>
+</html>

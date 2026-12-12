@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#72c9e8">
+  <title>플래피 버드</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #172d3a; background: #eaf8fc; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 18px; }
+    main { width: min(100%, 430px); text-align: center; }
+    .top { display: flex; justify-content: space-between; align-items: end; margin-bottom: 12px; text-align: left; }
+    h1 { margin: 0; font-size: clamp(1.7rem, 6vw, 2.2rem); letter-spacing: -.05em; }
+    .hint { margin: 4px 0 0; color: #527282; font-size: .85rem; }
+    .score { min-width: 62px; padding: 7px 12px; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px #28587020; }
+    .score span { display: block; color: #527282; font-size: .62rem; font-weight: 800; letter-spacing: .1em; }
+    .score strong { font-size: 1.4rem; }
+    .game { position: relative; overflow: hidden; border: 4px solid #fff; border-radius: 18px; background: #72c9e8; box-shadow: 0 18px 48px #356b7b30; }
+    canvas { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; touch-action: manipulation; }
+    .overlay { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; padding: 20px; background: #14314466; color: white; text-shadow: 0 2px 6px #14314470; }
+    .overlay[hidden] { display: none; }
+    .overlay h2 { margin: 0; font-size: 2rem; }
+    .overlay p { margin: 0; font-weight: 600; }
+    button { justify-self: center; border: 0; border-radius: 10px; padding: 11px 22px; background: #ffce4d; color: #493300; font: inherit; font-weight: 900; cursor: pointer; text-shadow: none; box-shadow: 0 3px 0 #d9a829; }
+    button:hover { background: #ffdd77; }
+    button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+    footer { margin-top: 12px; color: #527282; font-size: .82rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="top">
+      <div><h1>플래피 버드</h1><p class="hint">파이프 사이를 날아가세요!</p></div>
+      <div class="score"><span>점수</span><strong id="score">0</strong></div>
+    </header>
+    <section class="game" aria-label="플래피 버드 게임">
+      <canvas id="game" width="360" height="480" aria-label="새를 날려 파이프를 피하세요"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 id="message">준비됐나요?</h2>
+        <p id="instructions">화면을 누르거나 Space를 눌러 날아요.</p>
+        <button id="start" type="button">게임 시작</button>
+      </div>
+    </section>
+    <footer>화면 터치 · 클릭 · Space 키로 날개짓</footer>
+  </main>
+  <script>
+    (() => {
+      const canvas = document.querySelector("#game");
+      const ctx = canvas.getContext("2d");
+      const scoreLabel = document.querySelector("#score");
+      const overlay = document.querySelector("#overlay");
+      const message = document.querySelector("#message");
+      const instructions = document.querySelector("#instructions");
+      const startButton = document.querySelector("#start");
+      const width = canvas.width, height = canvas.height, ground = height - 58;
+      const bird = { x: 92, y: height / 2, velocity: 0, radius: 13 };
+      let pipes = [], score = 0, running = false, gameOver = false;
+      let lastTime = 0, spawnTimer = 0, groundOffset = 0, raf = 0;
+
+      function reset() {
+        bird.y = height / 2; bird.velocity = 0;
+        pipes = [{ x: width + 35, gapY: 210, scored: false }];
+        score = 0; spawnTimer = 0; groundOffset = 0; gameOver = false;
+        scoreLabel.textContent = "0";
+      }
+
+      function addPipe() {
+        const gap = 148;
+        const min = 74 + gap / 2;
+        const max = ground - 74 - gap / 2;
+        pipes.push({ x: width + 24, gapY: min + Math.random() * (max - min), scored: false });
+      }
+
+      function draw() {
+        const sky = ctx.createLinearGradient(0, 0, 0, height);
+        sky.addColorStop(0, "#72c9e8"); sky.addColorStop(1, "#d5f3f5");
+        ctx.fillStyle = sky; ctx.fillRect(0, 0, width, height);
+
+        ctx.fillStyle = "#ffffff8c";
+        [[54, 100, 25], [250, 150, 18], [190, 65, 14]].forEach(([x, y, r]) => {
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.arc(x + r, y - 5, r * .8, 0, Math.PI * 2); ctx.arc(x + r * 2, y, r, 0, Math.PI * 2); ctx.fill();
+        });
+
+        for (const pipe of pipes) {
+          const gap = 148, pipeWidth = 54, topHeight = pipe.gapY - gap / 2;
+          ctx.fillStyle = "#48b94f";
+          ctx.fillRect(pipe.x, 0, pipeWidth, topHeight);
+          ctx.fillRect(pipe.x - 5, topHeight - 18, pipeWidth + 10, 18);
+          ctx.fillRect(pipe.x, pipe.gapY + gap / 2, pipeWidth, ground - (pipe.gapY + gap / 2));
+          ctx.fillRect(pipe.x - 5, pipe.gapY + gap / 2, pipeWidth + 10, 18);
+          ctx.fillStyle = "#84dc70";
+          ctx.fillRect(pipe.x + 7, 0, 7, Math.max(0, topHeight - 18));
+          ctx.fillRect(pipe.x + 7, pipe.gapY + gap / 2 + 18, 7, ground - (pipe.gapY + gap / 2 + 18));
+        }
+
+        ctx.fillStyle = "#9cdd68"; ctx.fillRect(0, ground, width, 10);
+        ctx.fillStyle = "#d9bb78"; ctx.fillRect(0, ground + 10, width, height - ground - 10);
+        ctx.fillStyle = "#b08d54";
+        for (let x = -24 - groundOffset; x < width; x += 24) ctx.fillRect(x, ground + 23, 12, 4);
+
+        ctx.save();
+        ctx.translate(bird.x, bird.y);
+        ctx.rotate(Math.max(-.45, Math.min(.9, bird.velocity / 650)));
+        ctx.fillStyle = "#ffd44f";
+        ctx.beginPath(); ctx.ellipse(0, 0, bird.radius + 3, bird.radius, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#f5a83b";
+        ctx.beginPath(); ctx.ellipse(-5, 5, 8, 5, -.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.beginPath(); ctx.arc(6, -5, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#243746";
+        ctx.beginPath(); ctx.arc(8, -5, 2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#ff8c42";
+        ctx.beginPath(); ctx.moveTo(10, 1); ctx.lineTo(22, 4); ctx.lineTo(10, 7); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+
+      function endGame() {
+        running = false; gameOver = true;
+        message.textContent = "게임 오버";
+        instructions.textContent = `최종 점수: ${score}`;
+        startButton.textContent = "다시 시작";
+        overlay.hidden = false;
+      }
+
+      function update(delta) {
+        bird.velocity += 1350 * delta;
+        bird.y += bird.velocity * delta;
+        spawnTimer += delta;
+        if (spawnTimer > 1.45) { addPipe(); spawnTimer = 0; }
+        pipes.forEach(pipe => {
+          pipe.x -= 155 * delta;
+          if (!pipe.scored && pipe.x + 54 < bird.x) {
+            pipe.scored = true; score++; scoreLabel.textContent = score;
+          }
+          const gap = 148;
+          const inPipeX = bird.x + bird.radius > pipe.x && bird.x - bird.radius < pipe.x + 54;
+          const outsideGap = bird.y - bird.radius < pipe.gapY - gap / 2 || bird.y + bird.radius > pipe.gapY + gap / 2;
+          if (inPipeX && outsideGap) endGame();
+        });
+        pipes = pipes.filter(pipe => pipe.x > -70);
+        groundOffset = (groundOffset + 100 * delta) % 24;
+        if (bird.y + bird.radius >= ground || bird.y - bird.radius <= 0) endGame();
+      }
+
+      function frame(time) {
+        if (!running) return;
+        const delta = Math.min((time - lastTime) / 1000, .035);
+        lastTime = time; update(delta); draw();
+        if (running) raf = requestAnimationFrame(frame);
+      }
+
+      function flap() {
+        if (running) bird.velocity = -430;
+      }
+
+      function start() {
+        if (!running) {
+          if (gameOver || !pipes.length) reset();
+          overlay.hidden = true; running = true; bird.velocity = -430;
+          lastTime = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
+        }
+      }
+
+      canvas.addEventListener("pointerdown", event => { event.preventDefault(); flap(); });
+      document.addEventListener("keydown", event => {
+        if (event.code === "Space" || event.key === "ArrowUp") {
+          event.preventDefault();
+          if (running) flap();
+          else start();
+        }
+      });
+      startButton.addEventListener("click", start);
+      reset(); draw();
+    })();
+  </script>
+</body>
+</html>

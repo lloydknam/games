@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111827">
+  <title>테트리스</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #10141c; color: #f4f6fb; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 20px; background: radial-gradient(ellipse at 50% 0%, #202a3a, transparent 60%), #10141c; }
+    main { width: min(100%, 560px); }
+    header { display: flex; justify-content: space-between; align-items: end; gap: 12px; margin-bottom: 16px; }
+    h1 { margin: 0; font-size: clamp(1.7rem, 5vw, 2.2rem); letter-spacing: -.05em; }
+    .eyebrow { margin: 0 0 4px; color: #a6b1c2; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+    .stats { display: flex; gap: 8px; }
+    .stat { min-width: 70px; padding: 8px 12px; border: 1px solid #293445; border-radius: 12px; background: #171e29; text-align: center; }
+    .stat span { display: block; color: #91a0b7; font-size: .65rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+    .stat strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+    .layout { display: flex; justify-content: center; gap: 14px; align-items: stretch; }
+    .board-wrap { position: relative; overflow: hidden; border: 1px solid #344155; border-radius: 12px; background: #111923; }
+    canvas { display: block; width: min(60vw, 300px); height: auto; }
+    aside { display: flex; flex-direction: column; gap: 10px; width: 116px; }
+    .panel { padding: 10px; border: 1px solid #293445; border-radius: 12px; background: #171e29; color: #aeb9ca; font-size: .8rem; }
+    .panel strong { display: block; margin-bottom: 5px; color: #f4f6fb; }
+    #next { width: 100%; height: auto; }
+    button { border: 0; border-radius: 9px; padding: 10px 12px; background: #b7f36b; color: #17200f; font: inherit; font-weight: 800; cursor: pointer; }
+    button:hover { background: #c9ff80; }
+    button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+    .controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+    .controls button { min-height: 44px; font-size: 1.15rem; touch-action: manipulation; }
+    .help { margin: 12px 0 0; color: #91a0b7; text-align: center; font-size: .8rem; }
+    .overlay { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; padding: 16px; background: #0b1119c9; text-align: center; }
+    .overlay[hidden] { display: none; }
+    .overlay h2 { margin: 0; font-size: 1.7rem; }
+    .overlay p { margin: 0; color: #aeb9ca; font-size: .9rem; }
+    @media (max-width: 430px) { body { padding: 14px; } .layout { gap: 8px; } aside { width: 92px; } .stat { min-width: 58px; padding: 7px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div><p class="eyebrow">블록을 쌓고 줄을 지우세요</p><h1>테트리스</h1></div>
+      <div class="stats">
+        <div class="stat"><span>점수</span><strong id="score">0</strong></div>
+        <div class="stat"><span>레벨</span><strong id="level">1</strong></div>
+      </div>
+    </header>
+    <div class="layout">
+      <div class="board-wrap">
+        <canvas id="board" width="300" height="600" aria-label="테트리스 게임 보드"></canvas>
+        <div class="overlay" id="overlay">
+          <h2 id="message">준비됐나요?</h2>
+          <p>방향키로 이동 · ↑ 회전 · Space 하드 드롭</p>
+          <button id="start" type="button">게임 시작</button>
+        </div>
+      </div>
+      <aside>
+        <div class="panel"><strong>다음 블록</strong><canvas id="next" width="100" height="90"></canvas></div>
+        <div class="panel"><strong>조작법</strong>← → 이동<br>↓ 빠르게<br>↑ 회전<br>Space 즉시 낙하<br>P 일시정지</div>
+        <button id="pause" type="button">일시정지</button>
+      </aside>
+    </div>
+    <div class="controls" aria-label="터치 조작">
+      <button data-action="left" aria-label="왼쪽">←</button>
+      <button data-action="down" aria-label="아래">↓</button>
+      <button data-action="rotate" aria-label="회전">↻</button>
+      <button data-action="right" aria-label="오른쪽">→</button>
+    </div>
+    <p class="help">화살표 키로 이동하고 Space로 블록을 즉시 떨어뜨리세요.</p>
+  </main>
+  <script>
+    (() => {
+      const canvas = document.querySelector("#board");
+      const ctx = canvas.getContext("2d");
+      const nextCanvas = document.querySelector("#next");
+      const nextCtx = nextCanvas.getContext("2d");
+      const overlay = document.querySelector("#overlay");
+      const message = document.querySelector("#message");
+      const startButton = document.querySelector("#start");
+      const pauseButton = document.querySelector("#pause");
+      const scoreLabel = document.querySelector("#score");
+      const levelLabel = document.querySelector("#level");
+      const cols = 10, rows = 20, cell = 30;
+      const colors = { I: "#55d9e8", O: "#f6d85b", T: "#ba83f5", S: "#75dd8b", Z: "#f27883", J: "#6d9cff", L: "#ffa95e" };
+      const shapes = {
+        I: [[1, 1, 1, 1]], O: [[1, 1], [1, 1]],
+        T: [[0, 1, 0], [1, 1, 1]], S: [[0, 1, 1], [1, 1, 0]],
+        Z: [[1, 1, 0], [0, 1, 1]], J: [[1, 0, 0], [1, 1, 1]], L: [[0, 0, 1], [1, 1, 1]]
+      };
+      let grid, piece, nextPiece, score, lines, level, running = false, gameOver = false, lastTime = 0, dropTimer = 0, raf = 0;
+
+      function newPiece() {
+        const type = Object.keys(shapes)[Math.floor(Math.random() * 7)];
+        return { type, matrix: shapes[type].map(row => [...row]), x: Math.floor((cols - shapes[type][0].length) / 2), y: 0 };
+      }
+
+      function reset() {
+        grid = Array.from({ length: rows }, () => Array(cols).fill(null));
+        score = 0; lines = 0; level = 1; gameOver = false;
+        scoreLabel.textContent = "0"; levelLabel.textContent = "1";
+        piece = newPiece(); nextPiece = newPiece();
+      }
+
+      function collides(candidate, dx = 0, dy = 0, matrix = candidate.matrix) {
+        return matrix.some((row, y) => row.some((value, x) => {
+          if (!value) return false;
+          const px = candidate.x + x + dx, py = candidate.y + y + dy;
+          return px < 0 || px >= cols || py >= rows || (py >= 0 && grid[py][px]);
+        }));
+      }
+
+      function rotate() {
+        const matrix = piece.matrix[0].map((_, x) => piece.matrix.map(row => row[x]).reverse());
+        for (const shift of [0, -1, 1, -2, 2]) {
+          if (!collides(piece, shift, 0, matrix)) { piece.x += shift; piece.matrix = matrix; return; }
+        }
+      }
+
+      function lockPiece() {
+        piece.matrix.forEach((row, y) => row.forEach((value, x) => {
+          if (value && piece.y + y >= 0) grid[piece.y + y][piece.x + x] = colors[piece.type];
+        }));
+        let cleared = 0;
+        grid = grid.filter(row => {
+          if (row.every(Boolean)) { cleared++; return false; }
+          return true;
+        });
+        while (grid.length < rows) grid.unshift(Array(cols).fill(null));
+        if (cleared) {
+          score += [0, 100, 300, 500, 800][cleared] * level;
+          lines += cleared;
+          level = Math.floor(lines / 10) + 1;
+          scoreLabel.textContent = score;
+          levelLabel.textContent = level;
+        }
+        piece = nextPiece; nextPiece = newPiece();
+        if (collides(piece)) endGame();
+        drawNext();
+      }
+
+      function stepDown() {
+        if (!collides(piece, 0, 1)) piece.y++;
+        else lockPiece();
+      }
+
+      function hardDrop() {
+        while (!collides(piece, 0, 1)) { piece.y++; score += 2; }
+        scoreLabel.textContent = score;
+        lockPiece();
+      }
+
+      function drawCell(context, x, y, color, size = cell) {
+        context.fillStyle = color;
+        context.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
+        context.fillStyle = "#ffffff28";
+        context.fillRect(x * size + 3, y * size + 3, size - 6, Math.max(2, size * .12));
+      }
+
+      function draw() {
+        ctx.fillStyle = "#111923"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = "#ffffff0b"; ctx.lineWidth = 1;
+        for (let x = 1; x < cols; x++) { ctx.beginPath(); ctx.moveTo(x * cell, 0); ctx.lineTo(x * cell, canvas.height); ctx.stroke(); }
+        for (let y = 1; y < rows; y++) { ctx.beginPath(); ctx.moveTo(0, y * cell); ctx.lineTo(canvas.width, y * cell); ctx.stroke(); }
+        grid.forEach((row, y) => row.forEach((color, x) => { if (color) drawCell(ctx, x, y, color); }));
+        if (piece) piece.matrix.forEach((row, y) => row.forEach((value, x) => { if (value) drawCell(ctx, piece.x + x, piece.y + y, colors[piece.type]); }));
+      }
+
+      function drawNext() {
+        nextCtx.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
+        const size = 20, matrix = nextPiece.matrix;
+        const offsetX = (nextCanvas.width / size - matrix[0].length) / 2;
+        const offsetY = (nextCanvas.height / size - matrix.length) / 2;
+        matrix.forEach((row, y) => row.forEach((value, x) => { if (value) drawCell(nextCtx, offsetX + x, offsetY + y, colors[nextPiece.type], size); }));
+      }
+
+      function frame(time) {
+        if (!running) return;
+        const delta = Math.min((time - lastTime) / 1000, .05);
+        lastTime = time; dropTimer += delta;
+        if (dropTimer > Math.max(.08, .8 - (level - 1) * .065)) { stepDown(); dropTimer = 0; }
+        draw();
+        if (running) raf = requestAnimationFrame(frame);
+      }
+
+      function start() {
+        if (gameOver) reset();
+        running = true; overlay.hidden = true; pauseButton.textContent = "일시정지";
+        lastTime = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
+      }
+
+      function pause() {
+        running = false; cancelAnimationFrame(raf);
+        message.textContent = "일시정지"; startButton.textContent = "계속하기"; overlay.hidden = false;
+      }
+
+      function endGame() {
+        running = false; gameOver = true; message.textContent = "게임 오버"; startButton.textContent = "다시 시작"; overlay.hidden = false;
+      }
+
+      function move(action) {
+        if (!running) return;
+        if (action === "left" && !collides(piece, -1, 0)) piece.x--;
+        if (action === "right" && !collides(piece, 1, 0)) piece.x++;
+        if (action === "down") stepDown();
+        if (action === "rotate") rotate();
+        draw();
+      }
+
+      document.addEventListener("keydown", event => {
+        const keys = { ArrowLeft: "left", ArrowRight: "right", ArrowDown: "down", ArrowUp: "rotate", " ": "drop" };
+        if (keys[event.key]) { event.preventDefault(); if (keys[event.key] === "drop" && running) hardDrop(); else move(keys[event.key]); }
+        if (event.key.toLowerCase() === "p") running ? pause() : start();
+      });
+      document.querySelectorAll("[data-action]").forEach(button => button.addEventListener("click", () => move(button.dataset.action)));
+      startButton.addEventListener("click", start);
+      pauseButton.addEventListener("click", () => running ? pause() : start());
+      reset(); draw(); drawNext();
+    })();
+  </script>
+</body>
+</html>
